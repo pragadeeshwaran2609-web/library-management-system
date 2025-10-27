@@ -1,121 +1,93 @@
-const express = require('express');
-const mongoose = require('mongoose');
-const cors = require('cors');
-
+// backend/server.js
+const express = require("express");
+const mongoose = require("mongoose");
+const cors = require("cors");
 
 const app = express();
+const PORT = 3000;
+
+// Middleware
 app.use(cors());
 app.use(express.json());
 
+// MongoDB connection
+mongoose.connect("mongodb://127.0.0.1:27017/library", {
+  useNewUrlParser: true,
+  useUnifiedTopology: true,
+});
 
-const connectDB = async ()=>{
-    try{
-        const conn = await mongoose.connect("mongodb://localhost:27017/bms");
-        console.log("Connected Mongo DB " + conn.connection.name);
-    }catch(e){
-        console.log("Error" + e.message);
-    }
-}
-connectDB();
+const db = mongoose.connection;
+db.on("error", console.error.bind(console, "MongoDB connection error:"));
+db.once("open", () => console.log("Connected to MongoDB"));
 
-
-
-
+// Book schema
 const bookSchema = new mongoose.Schema({
-    id:Number,
-    name:String,
-    qty:Number,
+  id: { type: Number, required: true, unique: true },
+  name: { type: String, required: true },
+  qty: { type: Number, required: true },
 });
 
-const Book = mongoose.model("Books",bookSchema);
+const Book = mongoose.model("Book", bookSchema);
 
-app.get("/",(req,res)=>{
- res.send("Hello World");
+// Routes
+app.get("/books", async (req, res) => {
+  try {
+    const books = await Book.find({});
+    res.json(books);
+  } catch (err) {
+    res.status(500).json({ msg: "Server error" });
+  }
 });
 
+app.post("/books", async (req, res) => {
+  try {
+    const { id, name, qty } = req.body;
 
-app.get("/books",async(req,res)=>{
-    console.log("tap");
-    try{
-        const books = await Book.find({},{_v:0,_id:0});
-        console.log(books);
-        res.json(books);
-    }catch(err){
-        console.log("Error" + err.message);
-        res.status(500).json({msg:err.message});
-    }
-})
-app.get("/books/:bid",async(req,res)=>{
+    if (!id || !name || qty === undefined) return res.status(400).json({ msg: "All fields required" });
 
-    const id = parseInt(req.params.bid);
-  try{
-        const book = await Book.findOne({id:id},{_v:0,_id:0});
-        if(!book){
-            res.status(404).json({msg:"Book Not Found"});
-        }
-        res.json(book);
-    }catch(err){
-        console.log("Error" + err.message);
-        res.status(500).json({msg:err.message});
-    }
-    
-})
+    const exists = await Book.findOne({ id });
+    if (exists) return res.status(400).json({ msg: "Book ID already exists" });
 
-
-app.post("/books",async(req,res)=>{
-    const {id,name,qty}=req.body;
-    const newBook = new Book({id,name,qty}) ;
-    
-    await newBook.save();
-    res.json({book:newBook,msg:"Book added successfully"});
-    
+    const newBook = new Book({ id, name, qty });
+    await newBook.save();
+    res.json({ book: newBook, msg: "Book added successfully" });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ msg: "Server error" });
+  }
 });
 
-app.put("/books/:bid",async(req,res)=>{
-    const id = parseInt(req.params.bid);
-    
-    const {name} = req.body;
+app.put("/books/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, qty } = req.body;
 
-    try{
-        const result = await Book.updateOne({id:id},{
-            $set:{
-                name : req.body.name
-            }
-        });
-        if(result.matchedCount == 0){
-            res.status(404).json({err:"Book Not Found"});
-        }else{
+    const updated = await Book.findOneAndUpdate(
+      { id: parseInt(id) },
+      { name, qty },
+      { new: true }
+    );
 
-            console.log(result);
-            res.json({msg:"Book updated successfully"});
-        }
-    }catch(e){
-        console.log("Error" + err.message);
-        res.status(500).json({msg:err.message});
-    }
-    
-   
+    if (!updated) return res.status(404).json({ msg: "Book not found" });
+
+    res.json({ book: updated, msg: "Book updated successfully" });
+  } catch (err) {
+    res.status(500).json({ msg: "Server error" });
+  }
 });
 
-app.delete("/books/:bid",async(req,res)=>{
-    const id = parseInt(req.params.bid);
+app.delete("/books/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
 
-  
-    try{
-        const result = await Book.deleteOne({id:id});
-        if(result.deletedCount == 0){
-            res.status(404).json({err:"Book Not Found"});
-        }else{
+    const deleted = await Book.findOneAndDelete({ id: parseInt(id) });
+    if (!deleted) return res.status(404).json({ msg: "Book not found" });
 
-            res.json({msg:"Book Deleted successfully"});
-        }
-    }catch(e){
-        console.log("Error" + err.message);
-        res.status(500).json({msg:err.message});
-    }
-})
-
-
-app.listen(3000,(req,res)=>{
-console.log("Server Started at Port 3000");
+    res.json({ msg: "Book deleted successfully" });
+  } catch (err) {
+    res.status(500).json({ msg: "Server error" });
+  }
 });
+
+// Start server
+app.listen(PORT, () => console.log(`Server running at http://localhost:${PORT}`));
